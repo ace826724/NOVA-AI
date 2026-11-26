@@ -1,0 +1,72 @@
+name: Nova AI Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'nova-yeni.zip'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Nova Yeni APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: ZIP dosyasını aç
+        run: |
+          mkdir -p "$RUNNER_TEMP/nova"
+          unzip -q nova-yeni.zip -d "$RUNNER_TEMP/nova"
+
+      - name: Proje klasörünü bul
+        id: project
+        run: |
+          mapfile -t projects < <(
+            find "$RUNNER_TEMP/nova" -mindepth 1 -maxdepth 4 \
+            -type f -name package.json \
+            ! -path '*/public/nodejs/package.json' \
+            -exec dirname {} \;
+          )
+          test "${#projects[@]}" -eq 1
+          echo "dir=${projects[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Node.js 22 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Java 21 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Web uygulamasını derle
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run build --if-present
+
+      - name: Android dosyalarını eşitle
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: npx cap sync android
+
+      - name: APK oluştur
+        working-directory: ${{ steps.project.outputs.dir }}/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: APK dosyasını kaydet
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nova-AI-Yeni-APK
+          path: ${{ steps.project.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+          if-no-files-found: error
